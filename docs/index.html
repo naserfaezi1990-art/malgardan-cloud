@@ -212,7 +212,14 @@ function render(){
     return rs.indexOf(today) >= 0 ? today : (rs.indexOf(yesterday) >= 0 ? yesterday : today);
   }
   const byDay = {}; byDay[today] = []; byDay[yesterday] = [];
-  accounts.forEach(function(a){ byDay[dayOf(a)].push(a); });
+  // حسابِ بدونِ سقف: کارت «واریزیِ همان روز» را نشان می‌دهد (نه جمعِ همه‌ی واریزی‌ها از اولِ حساب)؛ پس زیرِ هر روزی که فیش دارد می‌آید
+  function noCap(a){ return !(Number(a.target_amount||0) > 0); }
+  function dayReceipts(aid, day){ return receipts.filter(function(r){ return r.account_id === aid && toAsciiDigits(r.date_jalali) === day; }); }
+  accounts.forEach(function(a){
+    if(!noCap(a)){ byDay[dayOf(a)].push(a); return; }
+    const mine = recentDays.filter(function(d){ return toAsciiDigits(a.valid_jalali) === d || dayReceipts(a.account_id, d).length > 0; });
+    (mine.length ? mine : [dayOf(a)]).forEach(function(d){ byDay[d].push(a); });
+  });
   const days = [[today, 'امروز'], [yesterday, 'دیروز']].filter(function(d){ return byDay[d[0]].length; });
   let html = '<div class="top"><span class="brandline"><img src="mark.png" alt="">فیش‌بان</span><span>به‌روزرسانی ' + toFaDigits(new Date().toLocaleTimeString('fa-IR', {hour:'2-digit', minute:'2-digit'})) + '</span></div>';
   html += '<h1>سلام ' + esc(partyName) + '</h1><div class="sub">' + esc(clientName) + '</div>';
@@ -230,7 +237,9 @@ function render(){
       const done = hasTarget && !over && Number(a.remaining_amount||0) <= 0;
       const cls = over ? 'over' : (done ? 'done' : '');
       const tagTxt = over ? 'اضافه‌واریز' : (done ? 'تکمیل' : 'فعال');
-      let nums = '<div><span>واریزی</span><b>' + money(a.confirmed_total) + '</b></div>';
+      const daySum = dayReceipts(a.account_id, selDay).filter(function(r){ return r.status === 'confirmed'; }).reduce(function(s, r){ return s + Number(r.amount||0); }, 0);
+      let nums = hasTarget ? '<div><span>واریزی</span><b>' + money(a.confirmed_total) + '</b></div>'
+                           : '<div><span>واریزی ' + (selDay === today ? 'امروز' : 'دیروز') + '</span><b>' + money(daySum) + '</b></div>';
       if(hasTarget){
         nums += '<div><span>سقف</span><b>' + money(a.target_amount) + '</b></div>';
         nums += over ? '<div class="rem"><span>اضافه‌واریز</span><b>' + money(Number(a.confirmed_total) - Number(a.target_amount)) + '</b></div>'
@@ -240,7 +249,7 @@ function render(){
         + '<div class="body">' + (hasTarget ? ring(pct, cls) : '') + '<div class="nums">' + nums + '</div></div><div class="hint">' + (a.account_id===selAcct ? 'واریزی‌های این حساب در پایین' : 'مشاهده‌ی واریزی‌ها') + '</div></button>';
     }).join('') + '</div>';
     const cur = list.filter(function(a){ return a.account_id === selAcct; })[0];
-    const rs = receipts.filter(function(r){ return r.account_id === selAcct; });
+    const rs = cur && noCap(cur) ? dayReceipts(selAcct, selDay) : receipts.filter(function(r){ return r.account_id === selAcct; });
     const sum = rs.filter(function(r){ return r.status === 'confirmed'; }).reduce(function(s, r){ return s + Number(r.amount||0); }, 0);
     const nIn = rs.filter(function(r){ return r.direction === 'in'; }).length, nOut = rs.filter(function(r){ return r.direction === 'out'; }).length;
     const dirMeta = (nIn && nOut) ? ' · ' + toFaDigits(nIn) + ' دریافتی و ' + toFaDigits(nOut) + ' ارسالی' : '';
